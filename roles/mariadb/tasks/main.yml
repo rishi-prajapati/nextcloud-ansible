@@ -1,0 +1,55 @@
+---
+- name: Create Docker network
+  community.docker.docker_network:
+    name: "{{ docker_network }}"
+    state: present
+
+- name: Create MariaDB data directory
+  file:
+    path: /opt/nextcloud/mariadb
+    state: directory
+    owner: 999
+    group: 999
+    mode: '0750'
+
+- name: Deploy MariaDB container
+  community.docker.docker_container:
+    name: "{{ db_container_name }}"
+    image: mariadb:10.11
+    state: started
+    restart_policy: always
+    networks:
+      - name: "{{ docker_network }}"
+    volumes:
+      - /opt/nextcloud/mariadb:/var/lib/mysql
+    env:
+      MYSQL_ROOT_PASSWORD: "{{ db_root_password }}"
+
+- name: Wait for MariaDB to be fully ready
+  command: >
+    docker exec {{ db_container_name }}
+    mysqladmin ping -uroot -p{{ db_root_password }} --silent
+  register: mariadb_ping
+  retries: 10
+  delay: 5
+  until: mariadb_ping.rc == 0
+
+- name: Create database and user for each customer
+  community.docker.docker_container_exec:
+    container: "{{ db_container_name }}"
+    command: >
+      mysql -uroot -p{{ db_root_password }} -e
+      "CREATE DATABASE IF NOT EXISTS {{ item.db_name }} CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
+      CREATE USER IF NOT EXISTS '{{ item.db_user }}'@'%' IDENTIFIED BY '{{ item.db_password }}';
+      GRANT ALL PRIVILEGES ON {{ item.db_name }}.* TO '{{ item.db_user }}'@'%';
+      FLUSH PRIVILEGES;"
+  loop: "{{ customers }}"
+
+- name: Verify MariaDB container is running
+  community.docker.docker_container_info:
+    name: "{{ db_container_name }}"
+  register: mariadb_info
+
+- name: Show MariaDB status
+  debug:
+    msg: "MariaDB container is {{ mariadb_info.container.State.Status }}"

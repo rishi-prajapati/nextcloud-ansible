@@ -1,0 +1,7 @@
+---
+- name: Setup SSL/TLS
+  hosts: nextcloud_server
+  become: true
+
+  roles:
+    - ssl

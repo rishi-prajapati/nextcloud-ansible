@@ -1,0 +1,8 @@
+---
+- name: Deploy Nginx Reverse Proxy
+  hosts: nextcloud_server
+  become: true
+
+  roles:
+    - docker
+    - nginx

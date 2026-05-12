@@ -1,0 +1,11 @@
+---
+- name: Deploy Nextcloud Stack
+  hosts: nextcloud_server
+  become: true
+
+  roles:
+    - docker
+    - mariadb
+    - nextcloud
+    - nginx
+    - ssl

@@ -1,0 +1,57 @@
+---
+- name: Create Nextcloud data directory for each customer
+  file:
+    path: /opt/nextcloud/{{ item.name }}
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+  loop: "{{ customers }}"
+
+- name: Deploy Nextcloud container for each customer
+  community.docker.docker_container:
+    name: "{{ item.nextcloud_container_name }}"
+    image: nextcloud:27
+    state: started
+    restart_policy: always
+    networks:
+      - name: "{{ docker_network }}"
+    volumes:
+      - /opt/nextcloud/{{ item.name }}:/var/www/html
+    ports:
+      - "{{ item.nextcloud_port }}:80"
+    env:
+      MYSQL_HOST: "{{ db_container_name }}"
+      MYSQL_DATABASE: "{{ item.db_name }}"
+      MYSQL_USER: "{{ item.db_user }}"
+      MYSQL_PASSWORD: "{{ item.db_password }}"
+      NEXTCLOUD_ADMIN_USER: "{{ item.nextcloud_admin_user }}"
+      NEXTCLOUD_ADMIN_PASSWORD: "{{ item.nextcloud_admin_password }}"
+      NEXTCLOUD_TRUSTED_DOMAINS: "{{ item.domain }}"
+      OBJECTSTORE_S3_HOST: "{{ s3_endpoint }}"
+      OBJECTSTORE_S3_BUCKET: "{{ item.s3_bucket }}"
+      OBJECTSTORE_S3_KEY: "{{ s3_access_key }}"
+      OBJECTSTORE_S3_SECRET: "{{ s3_secret_key }}"
+      OBJECTSTORE_S3_REGION: "{{ s3_region }}"
+      OBJECTSTORE_S3_PORT: "443"
+      OBJECTSTORE_S3_SSL: "true"
+      OBJECTSTORE_S3_USEPATH_STYLE: "true"
+      OBJECTSTORE_S3_AUTOCREATE: "false"
+      OVERWRITEPROTOCOL: "https"
+      OVERWRITECLIURL: "https://{{ item.domain }}"
+  loop: "{{ customers }}"
+
+- name: Wait for Nextcloud containers to initialize
+  wait_for:
+    timeout: 40
+
+- name: Verify each Nextcloud container is running
+  community.docker.docker_container_info:
+    name: "{{ item.nextcloud_container_name }}"
+  register: nextcloud_info
+  loop: "{{ customers }}"
+
+- name: Show Nextcloud status
+  debug:
+    msg: "{{ item.item.nextcloud_container_name }} is {{ item.container.State.Status }}"
+  loop: "{{ nextcloud_info.results }}"

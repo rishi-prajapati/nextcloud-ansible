@@ -1,0 +1,8 @@
+---
+- name: Deploy MariaDB Only
+  hosts: nextcloud_server
+  become: true
+
+  roles:
+    - docker
+    - mariadb

@@ -1,0 +1,56 @@
+---
+- name: Create Nginx directories
+  file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+  loop:
+    - /opt/nextcloud/nginx/conf.d
+    - /opt/nextcloud/nginx/logs
+    - /opt/nextcloud/nginx/certs
+
+- name: Generate Nginx virtual host config for each customer
+  template:
+    src: nextcloud_ssl.conf.j2
+    dest: /opt/nextcloud/nginx/conf.d/{{ item.name }}.conf
+    owner: root
+    group: root
+    mode: '0644'
+  loop: "{{ customers }}"
+
+- name: Deploy Nginx container
+  community.docker.docker_container:
+    name: nginx
+    image: nginx:alpine
+    state: started
+    restart_policy: always
+    networks:
+      - name: "{{ docker_network }}"
+    volumes:
+      - /opt/nextcloud/nginx/conf.d:/etc/nginx/conf.d
+      - /opt/nextcloud/nginx/logs:/var/log/nginx
+      - /opt/nextcloud/nginx/certs:/etc/nginx/certs
+    ports:
+      - "80:80"
+      - "443:443"
+
+- name: Wait for Nginx to start
+  wait_for:
+    timeout: 10
+
+- name: Reload Nginx config
+  community.docker.docker_container_exec:
+    container: nginx
+    command: nginx -s reload
+  ignore_errors: yes
+
+- name: Verify Nginx container is running
+  community.docker.docker_container_info:
+    name: nginx
+  register: nginx_info
+
+- name: Show Nginx status
+  debug:
+    msg: "Nginx container is {{ nginx_info.container.State.Status }}"

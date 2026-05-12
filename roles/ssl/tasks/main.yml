@@ -1,0 +1,72 @@
+---
+- name: Install Certbot
+  apt:
+    name:
+      - certbot
+      - python3-certbot-nginx
+    state: present
+    update_cache: yes
+
+- name: Stop Nginx temporarily
+  community.docker.docker_container:
+    name: nginx
+    state: stopped
+
+- name: Obtain SSL certificate for each customer
+  command: >
+    certbot certonly --standalone
+    --non-interactive
+    --agree-tos
+    --email {{ certbot_email }}
+    -d {{ item.domain }}
+  args:
+    creates: /etc/letsencrypt/live/{{ item.domain }}/fullchain.pem
+  loop: "{{ customers }}"
+
+- name: Start Nginx again
+  community.docker.docker_container:
+    name: nginx
+    state: started
+
+- name: Create certs directory for each customer
+  file:
+    path: /opt/nextcloud/nginx/certs/{{ item.name }}
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+  loop: "{{ customers }}"
+
+- name: Copy fullchain for each customer
+  copy:
+    src: /etc/letsencrypt/live/{{ item.domain }}/fullchain.pem
+    dest: /opt/nextcloud/nginx/certs/{{ item.name }}/fullchain.pem
+    remote_src: yes
+    mode: '0644'
+  loop: "{{ customers }}"
+
+- name: Copy privkey for each customer
+  copy:
+    src: /etc/letsencrypt/live/{{ item.domain }}/privkey.pem
+    dest: /opt/nextcloud/nginx/certs/{{ item.name }}/privkey.pem
+    remote_src: yes
+    mode: '0644'
+  loop: "{{ customers }}"
+
+- name: Reload Nginx with SSL config
+  community.docker.docker_container_exec:
+    container: nginx
+    command: nginx -s reload
+
+- name: Setup auto renewal cron for each customer
+  cron:
+    name: "Certbot renewal {{ item.name }}"
+    minute: "0"
+    hour: "3"
+    day: "*/2"
+    job: >
+      certbot renew --quiet &&
+      cp /etc/letsencrypt/live/{{ item.domain }}/fullchain.pem /opt/nextcloud/nginx/certs/{{ item.name }}/fullchain.pem &&
+      cp /etc/letsencrypt/live/{{ item.domain }}/privkey.pem /opt/nextcloud/nginx/certs/{{ item.name }}/privkey.pem &&
+      docker exec nginx nginx -s reload
+  loop: "{{ customers }}"
